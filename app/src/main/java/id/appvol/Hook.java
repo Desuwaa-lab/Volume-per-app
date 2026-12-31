@@ -5,6 +5,13 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Rect;
 import android.graphics.Region;
+import android.graphics.drawable.ClipDrawable;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
+import android.view.Gravity;
+import android.view.Window;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
 import android.os.Handler;
@@ -51,7 +58,18 @@ public class Hook implements IXposedHookLoadPackage {
         watch(ctx);
 
         final Button b = new Button(ctx);
-        b.setText("App");
+        b.setText("\u266B");
+        b.setTextSize(22);
+        b.setTextColor(0xFFFFFFFF);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xE6333333);
+        bg.setCornerRadius(18 * ctx.getResources().getDisplayMetrics().density);
+        b.setBackground(bg);
+        final View ringer = (View) XposedHelpers.getObjectField(dlg, "mRingerIcon");
+        final View rows = (View) XposedHelpers.getObjectField(dlg, "mDialogRowsViewContainer");
         b.setOnClickListener(v -> {
             XposedHelpers.callMethod(dlg, "dismissH", 5);
             showPanel(ctx);
@@ -62,11 +80,14 @@ public class Hook implements IXposedHookLoadPackage {
 
         // Posisikan tepat di bawah panel volume
         root.getViewTreeObserver().addOnPreDrawListener(() -> {
-            int[] a = new int[2], o = new int[2];
-            panel.getLocationInWindow(a);
+            View anchor = ringer != null && ringer.isShown() ? ringer : rows;
+            int[] a = new int[2], c = new int[2], o = new int[2];
+            anchor.getLocationInWindow(a);
+            rows.getLocationInWindow(c);
             root.getLocationInWindow(o);
-            float x = a[0] - o[0] + (panel.getWidth() - size) / 2f;
-            float y = Math.min(a[1] - o[1] + panel.getHeight(), root.getHeight() - size);
+            float gap = 12 * ctx.getResources().getDisplayMetrics().density;
+            float x = c[0] - o[0] + (rows.getWidth() - size) / 2f;
+            float y = a[1] - o[1] + anchor.getHeight() + gap;
             if (b.getX() != x) b.setX(x);
             if (b.getY() != y) b.setY(y);
             return true;
@@ -97,6 +118,13 @@ public class Hook implements IXposedHookLoadPackage {
         } catch (Throwable t) { XposedBridge.log(t); }
     }
 
+    private static GradientDrawable round(int color, float radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radius);
+        return g;
+    }
+
     private void showPanel(Context ctx) {
         AudioManager am = ctx.getSystemService(AudioManager.class);
         PackageManager pm = ctx.getPackageManager();
@@ -116,10 +144,34 @@ public class Hook implements IXposedHookLoadPackage {
                 name = pm.getApplicationInfo(pk[0], 0).loadLabel(pm).toString();
             } catch (PackageManager.NameNotFoundException ignored) { }
 
+            float dp = ctx.getResources().getDisplayMetrics().density;
+            LinearLayout row = new LinearLayout(ctx);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, (int) (8 * dp), 0, (int) (8 * dp));
+            ImageView icon = new ImageView(ctx);
+            if (pk != null) try {
+                icon.setImageDrawable(pm.getApplicationIcon(pk[0]));
+            } catch (PackageManager.NameNotFoundException ignored) { }
+            row.addView(icon, (int) (40 * dp), (int) (40 * dp));
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            row.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
             TextView t = new TextView(ctx);
             t.setText(name);
+            t.setTextColor(0xFFFFFFFF);
+            t.setPadding((int) (14 * dp), 0, 0, (int) (4 * dp));
             SeekBar s = new SeekBar(ctx);
             s.setMax(100);
+            LayerDrawable track = new LayerDrawable(new Drawable[]{
+                    round(0x40FFFFFF, 14 * dp),
+                    new ClipDrawable(round(0xD9FFFFFF, 14 * dp), Gravity.LEFT, ClipDrawable.HORIZONTAL)});
+            track.setId(0, android.R.id.background);
+            track.setId(1, android.R.id.progress);
+            s.setProgressDrawable(track);
+            s.setMinHeight((int) (28 * dp));
+            s.setMaxHeight((int) (28 * dp));
+            s.setThumb(new ColorDrawable(0));
+            s.setSplitTrack(false);
             s.setProgress(Math.round(volumes.getOrDefault(uid, 1f) * 100));
             s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 public void onProgressChanged(SeekBar bar, int value, boolean user) {
@@ -131,8 +183,9 @@ public class Hook implements IXposedHookLoadPackage {
                 public void onStartTrackingTouch(SeekBar bar) { }
                 public void onStopTrackingTouch(SeekBar bar) { }
             });
-            list.addView(t);
-            list.addView(s);
+            col.addView(t);
+            col.addView(s);
+            list.addView(row);
         }
         if (uids.isEmpty()) {
             TextView t = new TextView(ctx);
@@ -141,9 +194,23 @@ public class Hook implements IXposedHookLoadPackage {
         }
         ScrollView sv = new ScrollView(ctx);
         sv.addView(list);
+        float dp = ctx.getResources().getDisplayMetrics().density;
+        TextView title = new TextView(ctx);
+        title.setText("Volume aplikasi");
+        title.setTextSize(20);
+        title.setTextColor(0xFFFFFFFF);
+        title.setPadding(48, 48, 48, 0);
         AlertDialog d = new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Volume aplikasi").setView(sv).create();
-        d.getWindow().setType(2020); // TYPE_VOLUME_OVERLAY
+                .setCustomTitle(title).setView(sv).create();
+        Window w = d.getWindow();
+        w.setType(2020); // TYPE_VOLUME_OVERLAY
+        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{0x66FFFFFF, 0x33202030, 0x4DFFFFFF});
+        glass.setCornerRadius(32 * dp);
+        glass.setStroke((int) (1.5f * dp), 0x80FFFFFF);
+        w.setBackgroundDrawable(glass);
+        w.setDimAmount(0.2f);
+        w.setBackgroundBlurRadius((int) (30 * dp));
         d.show();
     }
 }
