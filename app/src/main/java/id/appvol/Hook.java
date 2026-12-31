@@ -42,11 +42,13 @@ public class Hook implements IXposedHookLoadPackage {
         // Agar tombol tambahan bisa disentuh
         XposedBridge.hookAllMethods(c, "onComputeInternalInsets", new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam p) {
+                try {
                 if (button == null || !button.isShown()) return;
                 int[] xy = new int[2];
                 button.getLocationInWindow(xy);
                 Region r = (Region) XposedHelpers.getObjectField(p.args[0], "touchableRegion");
                 r.op(new Rect(xy[0], xy[1], xy[0] + button.getWidth(), xy[1] + button.getHeight()), Region.Op.UNION);
+                } catch (Throwable e) { XposedBridge.log(e); }
             }
         });
     }
@@ -71,8 +73,10 @@ public class Hook implements IXposedHookLoadPackage {
         final View ringer = (View) XposedHelpers.getObjectField(dlg, "mRingerIcon");
         final View rows = (View) XposedHelpers.getObjectField(dlg, "mDialogRowsViewContainer");
         b.setOnClickListener(v -> {
-            XposedHelpers.callMethod(dlg, "dismissH", 5);
-            showPanel(ctx);
+            try {
+                XposedHelpers.callMethod(dlg, "dismissH", 5);
+                showPanel(ctx);
+            } catch (Throwable e) { XposedBridge.log(e); }
         });
         int size = (int) (48 * ctx.getResources().getDisplayMetrics().density);
         root.addView(b, new FrameLayout.LayoutParams(size, size));
@@ -80,16 +84,20 @@ public class Hook implements IXposedHookLoadPackage {
 
         // Posisikan tepat di bawah panel volume
         root.getViewTreeObserver().addOnPreDrawListener(() -> {
-            View anchor = ringer != null && ringer.isShown() ? ringer : rows;
+            try {
+            boolean bell = ringer != null && ringer.isShown();
+            View base = rows != null ? rows : bell ? ringer : panel;
+            View anchor = bell ? ringer : base;
             int[] a = new int[2], c = new int[2], o = new int[2];
             anchor.getLocationInWindow(a);
-            rows.getLocationInWindow(c);
+            base.getLocationInWindow(c);
             root.getLocationInWindow(o);
             float gap = 12 * ctx.getResources().getDisplayMetrics().density;
-            float x = c[0] - o[0] + (rows.getWidth() - size) / 2f;
+            float x = c[0] - o[0] + (base.getWidth() - size) / 2f;
             float y = a[1] - o[1] + anchor.getHeight() + gap;
             if (b.getX() != x) b.setX(x);
             if (b.getY() != y) b.setY(y);
+            } catch (Throwable e) { XposedBridge.log(e); }
             return true;
         });
     }
