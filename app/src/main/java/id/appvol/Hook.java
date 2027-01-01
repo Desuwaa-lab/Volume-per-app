@@ -95,8 +95,10 @@ public class Hook implements IXposedHookLoadPackage {
         ctx.getSystemService(android.view.WindowManager.class).addView(box, p);
         handleAdded = true;
         // Lanskap: garis tersembunyi, muncul 2,5 detik saat digeser dari tepi bawah
-        final java.util.function.BooleanSupplier land = () -> ctx.getResources().getConfiguration()
-                .orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        final android.hardware.display.DisplayManager dm =
+                ctx.getSystemService(android.hardware.display.DisplayManager.class);
+        final java.util.function.BooleanSupplier land =
+                () -> dm.getDisplay(android.view.Display.DEFAULT_DISPLAY).getRotation() % 2 == 1;
         final Runnable hide = () -> {
             if (land.getAsBoolean()) line.animate().alpha(0f).setDuration(300).start();
         };
@@ -108,14 +110,16 @@ public class Hook implements IXposedHookLoadPackage {
             }
             return false;
         });
-        ctx.registerComponentCallbacks(new android.content.ComponentCallbacks() {
-            @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        dm.registerDisplayListener(new android.hardware.display.DisplayManager.DisplayListener() {
+            @Override public void onDisplayChanged(int id) {
+                if (id != android.view.Display.DEFAULT_DISPLAY) return;
                 box.removeCallbacks(hide);
-                line.setAlpha(c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                        ? 0f : 1f);
+                line.animate().cancel();
+                line.setAlpha(land.getAsBoolean() ? 0f : 1f);
             }
-            @Override public void onLowMemory() { }
-        });
+            @Override public void onDisplayAdded(int id) { }
+            @Override public void onDisplayRemoved(int id) { }
+        }, new Handler(Looper.getMainLooper()));
         if (land.getAsBoolean()) line.setAlpha(0f);
         XposedBridge.log("AppVol garis terpasang");
     }
