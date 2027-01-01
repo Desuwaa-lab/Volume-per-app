@@ -85,12 +85,6 @@ public class Hook implements IXposedHookLoadPackage {
             } catch (Throwable e) { XposedBridge.log(e); }
             return true;
         });
-        // Sembunyikan saat layar penuh (game, video)
-        box.setOnApplyWindowInsetsListener((v, in) -> {
-            boolean show = in.isVisible(android.view.WindowInsets.Type.statusBars());
-            v.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
-            return in;
-        });
         android.view.WindowManager.LayoutParams p = new android.view.WindowManager.LayoutParams(
                 (int) (140 * dp), (int) (18 * dp), 2024,
                 android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -100,6 +94,7 @@ public class Hook implements IXposedHookLoadPackage {
         p.setFitInsetsTypes(0);
         ctx.getSystemService(android.view.WindowManager.class).addView(box, p);
         handleAdded = true;
+        XposedBridge.log("AppVol garis terpasang");
     }
 
     private void addButton(final Object dlg) {
@@ -107,6 +102,7 @@ public class Hook implements IXposedHookLoadPackage {
         final ViewGroup root = (ViewGroup) XposedHelpers.getObjectField(dlg, "mDialogRootView");
         final View panel = (View) XposedHelpers.getObjectField(dlg, "mDialogView");
         watch(ctx);
+        try { addHandle(ctx); } catch (Throwable e) { XposedBridge.log(e); }
 
         final Button b = new Button(ctx);
         b.setText("\u266B");
@@ -278,18 +274,11 @@ public class Hook implements IXposedHookLoadPackage {
         Window w = d.getWindow();
         w.setType(2020); // TYPE_VOLUME_OVERLAY
         GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{0x66FFFFFF, 0x33202030, 0x4DFFFFFF});
+                new int[]{0xE63A3A48, 0xE6202028, 0xE6303040});
         glass.setCornerRadius(32 * dp);
         glass.setStroke((int) (1.5f * dp), 0x80FFFFFF);
         w.setBackgroundDrawable(glass);
-        w.setDimAmount(0.2f);
-        w.setBackgroundBlurRadius((int) (30 * dp));
-        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-        android.view.WindowManager.LayoutParams attrs = w.getAttributes();
-        attrs.setBlurBehindRadius((int) (20 * dp));
-        w.setAttributes(attrs);
-        XposedBridge.log("AppVol blur aktif: "
-                + ctx.getSystemService(android.view.WindowManager.class).isCrossWindowBlurEnabled());
+        w.setDimAmount(0.3f);
         d.show();
     }
 }
