@@ -90,10 +90,10 @@ public class Hook implements IXposedHookLoadPackage {
             View anchor = bell ? ringer : base;
             int[] a = new int[2], c = new int[2], o = new int[2];
             anchor.getLocationInWindow(a);
-            base.getLocationInWindow(c);
+            anchor.getLocationInWindow(c);
             root.getLocationInWindow(o);
             float gap = 12 * ctx.getResources().getDisplayMetrics().density;
-            float x = c[0] - o[0] + (base.getWidth() - size) / 2f;
+            float x = c[0] - o[0] + (anchor.getWidth() - size) / 2f;
             float y = a[1] - o[1] + anchor.getHeight() + gap;
             if (b.getX() != x) b.setX(x);
             if (b.getY() != y) b.setY(y);
