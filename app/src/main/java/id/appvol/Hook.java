@@ -31,6 +31,16 @@ public class Hook implements IXposedHookLoadPackage {
     @Override
     public void handleLoadPackage(XC_LoadPackage.LoadPackageParam lp) {
         if (!lp.packageName.equals("com.android.systemui")) return;
+        XposedHelpers.findAndHookMethod("com.android.systemui.SystemUIApplication",
+                lp.classLoader, "onCreate", new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                final Context ctx = (Context) p.thisObject;
+                new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                    try { addHandle(ctx); } catch (Throwable e) { XposedBridge.log(e); }
+                }, 5000);
+            }
+        });
+
         Class<?> c = XposedHelpers.findClass("com.android.systemui.volume.TrVolumeDialogImpl", lp.classLoader);
 
         XposedBridge.hookAllMethods(c, "initDialog", new XC_MethodHook() {
@@ -51,6 +61,45 @@ public class Hook implements IXposedHookLoadPackage {
                 } catch (Throwable e) { XposedBridge.log(e); }
             }
         });
+    }
+
+    private boolean handleAdded;
+
+    // Garis navigasi: tahan untuk Circle to Search (lewat MiCTS)
+    private void addHandle(final Context ctx) {
+        if (handleAdded) return;
+        float dp = ctx.getResources().getDisplayMetrics().density;
+        final FrameLayout box = new FrameLayout(ctx);
+        View line = new View(ctx);
+        line.setBackground(round(0xCCBBBBBB, 2 * dp));
+        box.addView(line, new FrameLayout.LayoutParams((int) (108 * dp), (int) (4 * dp),
+                android.view.Gravity.CENTER));
+        box.setOnLongClickListener(v -> {
+            try {
+                android.content.Intent i = ctx.getPackageManager()
+                        .getLaunchIntentForPackage("com.parallelc.micts");
+                if (i != null) {
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    ctx.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
+            } catch (Throwable e) { XposedBridge.log(e); }
+            return true;
+        });
+        // Sembunyikan saat layar penuh (game, video)
+        box.setOnApplyWindowInsetsListener((v, in) -> {
+            boolean show = in.isVisible(android.view.WindowInsets.Type.statusBars());
+            v.setVisibility(show ? View.VISIBLE : View.INVISIBLE);
+            return in;
+        });
+        android.view.WindowManager.LayoutParams p = new android.view.WindowManager.LayoutParams(
+                (int) (140 * dp), (int) (18 * dp), 2024,
+                android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                android.graphics.PixelFormat.TRANSLUCENT);
+        p.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
+        p.setFitInsetsTypes(0);
+        ctx.getSystemService(android.view.WindowManager.class).addView(box, p);
+        handleAdded = true;
     }
 
     private void addButton(final Object dlg) {
@@ -88,18 +137,34 @@ public class Hook implements IXposedHookLoadPackage {
             boolean bell = ringer != null && ringer.isShown();
             View base = rows != null ? rows : bell ? ringer : panel;
             View anchor = bell ? ringer : base;
-            int[] a = new int[2], c = new int[2], o = new int[2];
-            anchor.getLocationInWindow(a);
-            anchor.getLocationInWindow(c);
-            root.getLocationInWindow(o);
             float gap = 12 * ctx.getResources().getDisplayMetrics().density;
-            float x = c[0] - o[0] + (anchor.getWidth() - size) / 2f;
-            float y = a[1] - o[1] + anchor.getHeight() + gap;
+            int[] at = layoutPos(anchor, root);
+            float x = at[0] + (anchor.getWidth() - size) / 2f;
+            float y = at[1] + anchor.getHeight() + gap;
+            if (y + size > root.getHeight()) { // lanskap: taruh di samping
+                x = at[0] - size - gap;
+                y = at[1] + (anchor.getHeight() - size) / 2f;
+            }
             if (b.getX() != x) b.setX(x);
             if (b.getY() != y) b.setY(y);
             } catch (Throwable e) { XposedBridge.log(e); }
             return true;
         });
+    }
+
+    // Posisi menurut layout, tanpa pergeseran animasi
+    private static int[] layoutPos(View v, View root) {
+        int x = 0, y = 0;
+        while (v != null && v != root) {
+            x += v.getLeft();
+            y += v.getTop();
+            Object parent = v.getParent();
+            if (!(parent instanceof View)) break;
+            v = (View) parent;
+            x -= v.getScrollX();
+            y -= v.getScrollY();
+        }
+        return new int[]{x, y};
     }
 
     private void watch(Context ctx) {
@@ -219,6 +284,12 @@ public class Hook implements IXposedHookLoadPackage {
         w.setBackgroundDrawable(glass);
         w.setDimAmount(0.2f);
         w.setBackgroundBlurRadius((int) (30 * dp));
+        w.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
+        android.view.WindowManager.LayoutParams attrs = w.getAttributes();
+        attrs.setBlurBehindRadius((int) (20 * dp));
+        w.setAttributes(attrs);
+        XposedBridge.log("AppVol blur aktif: "
+                + ctx.getSystemService(android.view.WindowManager.class).isCrossWindowBlurEnabled());
         d.show();
     }
 }
