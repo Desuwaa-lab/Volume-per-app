@@ -94,6 +94,29 @@ public class Hook implements IXposedHookLoadPackage {
         p.setFitInsetsTypes(0);
         ctx.getSystemService(android.view.WindowManager.class).addView(box, p);
         handleAdded = true;
+        // Lanskap: garis tersembunyi, muncul 2,5 detik saat digeser dari tepi bawah
+        final java.util.function.BooleanSupplier land = () -> ctx.getResources().getConfiguration()
+                .orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        final Runnable hide = () -> {
+            if (land.getAsBoolean()) line.animate().alpha(0f).setDuration(300).start();
+        };
+        box.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                v.removeCallbacks(hide);
+                line.animate().alpha(1f).setDuration(150).start();
+                v.postDelayed(hide, 2500);
+            }
+            return false;
+        });
+        ctx.registerComponentCallbacks(new android.content.ComponentCallbacks() {
+            @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+                box.removeCallbacks(hide);
+                line.setAlpha(c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                        ? 0f : 1f);
+            }
+            @Override public void onLowMemory() { }
+        });
+        if (land.getAsBoolean()) line.setAlpha(0f);
         XposedBridge.log("AppVol garis terpasang");
     }
 
