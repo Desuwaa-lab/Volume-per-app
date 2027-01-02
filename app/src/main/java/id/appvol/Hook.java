@@ -97,8 +97,9 @@ public class Hook implements IXposedHookLoadPackage {
         // Lanskap: garis tersembunyi, muncul 2,5 detik saat digeser dari tepi bawah
         final android.hardware.display.DisplayManager dm =
                 ctx.getSystemService(android.hardware.display.DisplayManager.class);
+        final boolean[] penuh = {false};
         final java.util.function.BooleanSupplier land =
-                () -> dm.getDisplay(android.view.Display.DEFAULT_DISPLAY).getRotation() % 2 == 1;
+                () -> penuh[0] || dm.getDisplay(android.view.Display.DEFAULT_DISPLAY).getRotation() % 2 == 1;
         final Runnable hide = () -> {
             if (land.getAsBoolean()) line.animate().alpha(0f).setDuration(300).start();
         };
@@ -120,6 +121,19 @@ public class Hook implements IXposedHookLoadPackage {
             @Override public void onDisplayAdded(int id) { }
             @Override public void onDisplayRemoved(int id) { }
         }, new Handler(Looper.getMainLooper()));
+        // Layar penuh (status bar hilang) juga dianggap sembunyi
+        box.setOnApplyWindowInsetsListener((v, in) -> {
+            boolean full = !in.isVisible(android.view.WindowInsets.Type.statusBars());
+            if (full != penuh[0]) {
+                penuh[0] = full;
+                box.removeCallbacks(hide);
+                line.animate().cancel();
+                line.setAlpha(land.getAsBoolean() ? 0f : 1f);
+                XposedBridge.log("AppVol layar penuh=" + full);
+            }
+            return in;
+        });
+        box.requestApplyInsets();
         if (land.getAsBoolean()) line.setAlpha(0f);
         XposedBridge.log("AppVol garis terpasang");
     }
